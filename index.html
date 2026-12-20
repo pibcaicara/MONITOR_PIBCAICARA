@@ -66,6 +66,18 @@
 
     <div class="grid" id="stats"></div>
 
+    <h2>🟢 Online agora</h2>
+    <div class="card"><div id="onlineList" class="muted">Carregando…</div></div>
+
+    <h2>⚠️ Alertas de segurança</h2>
+    <div class="card"><div id="alertsList" class="muted">Carregando…</div></div>
+
+    <h2>📈 Acessos dos últimos 7 dias</h2>
+    <div class="card"><div id="chart7"></div></div>
+
+    <h2>💤 Inativos há mais de 30 dias</h2>
+    <div class="card"><div id="inactiveList" class="muted">Carregando…</div></div>
+
     <h2>👥 Usuários (tempo de uso e último acesso)</h2>
     <div class="card scroll">
       <table id="usersTable">
@@ -146,7 +158,7 @@ const fmtDur = (s) => {
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const EVENT_LABEL = { login: '🔑 Login', login_failed: '⚠️ Login falhou', app_open: '📱 Abriu o app', page_view: '👀 Tela', action: '⚙️ Ação', logout: '🚪 Saiu', heartbeat: '💓 Presente' }
 
-let logs = [], users = [], blocked = []
+let logs = [], users = [], blocked = [], sessions = []
 
 function downloadCsv(name, rows) {
   const csv = '﻿' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\n')
@@ -184,6 +196,41 @@ function filteredLogs() {
   })
 }
 
+
+function roleText(r){ return ({admin:'Administrador',leader:'Líder',member:'Membro',pending:'Pendente'})[r]||r||'—' }
+function fmtWhen(t){ return t? new Date(t).toLocaleString('pt-BR') : '—' }
+function renderExtras(){
+  const now=Date.now()
+  const byUser={}
+  sessions.filter(x=> now-new Date(x.last_seen_at).getTime() < 3*60000).forEach(x=>{ byUser[x.profile_id]=x })
+  const onList=Object.values(byUser)
+  $('onlineList').innerHTML = onList.length
+    ? onList.map(x=>'<div>🟢 <b>'+esc(x.user_name||x.user_email||'—')+'</b> <span class="muted">'+esc(x.user_email||'')+' · '+esc(roleText(x.user_role))+' · IP '+esc(x.ip||'—')+' · '+esc(deviceText(x.user_agent))+'</span></div>').join('')
+    : 'Ninguém online neste momento.'
+  const alerts=[]
+  const fails=logs.filter(l=>l.event_type==='login_failed' && now-new Date(l.created_at).getTime()<3600000)
+  const byKey={}
+  fails.forEach(l=>{ const k=(l.user_email||'')+'|'+(l.ip||''); byKey[k]=(byKey[k]||0)+1 })
+  Object.entries(byKey).forEach(([k,c])=>{ if(c>=5){ const [e,ip]=k.split('|'); alerts.push('🚨 <b>'+c+' tentativas de login falharam</b> na última hora — '+esc(e||'sem e-mail')+' · IP '+esc(ip||'—')+'. Considere bloquear.') }})
+  const todayStart=new Date(); todayStart.setHours(0,0,0,0)
+  const ipsBefore=new Set(logs.filter(l=>new Date(l.created_at)<todayStart && l.ip).map(l=>l.profile_id+'|'+l.ip))
+  const seenNew=new Set()
+  logs.filter(l=>new Date(l.created_at)>=todayStart && l.ip && l.profile_id && l.event_type==='login' && !ipsBefore.has(l.profile_id+'|'+l.ip)).forEach(l=>{
+    const k=l.profile_id+'|'+l.ip
+    if(!seenNew.has(k)){ seenNew.add(k); alerts.push('🆕 <b>'+esc(l.user_name||l.user_email||'Usuário')+'</b> entrou de um IP novo hoje: '+esc(l.ip)+' ('+esc(deviceText(l.user_agent))+').') }
+  })
+  $('alertsList').innerHTML = alerts.length ? alerts.map(a=>'<div style="margin:6px 0">'+a+'</div>').join('') : 'Nenhum alerta no momento. ✅'
+  const days=[]
+  for(let i=6;i>=0;i--){ const d=new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate()-i); days.push(d) }
+  const counts=days.map(d=> logs.filter(l=>{ const t=new Date(l.created_at); return t>=d && t<new Date(d.getTime()+86400000) && (l.event_type==='login'||l.event_type==='app_open') }).length)
+  const max=Math.max(1,...counts)
+  $('chart7').innerHTML='<div style="display:flex;align-items:flex-end;gap:8px;height:120px">'+days.map((d,i)=>'<div style="flex:1;text-align:center"><div style="background:#3b82f6;border-radius:6px 6px 0 0;height:'+Math.round(counts[i]/max*90)+'px;min-height:3px"></div><div class="muted" style="font-size:11px;margin-top:4px">'+d.toLocaleDateString('pt-BR',{weekday:'short'}).replace('.','')+'<br>'+counts[i]+'</div></div>').join('')+'</div>'
+  const inactive=users.filter(u=> u.last_seen && (now-new Date(u.last_seen).getTime())>30*86400000)
+  $('inactiveList').innerHTML = inactive.length
+    ? inactive.map(u=>'<div>💤 <b>'+esc(u.user_name||u.user_email||'—')+'</b> <span class="muted">'+esc(u.user_email||'')+' · último acesso '+esc(fmtWhen(u.last_seen))+'</span></div>').join('')
+    : 'Nenhum usuário inativo há mais de 30 dias.'
+}
+
 function render() {
   const today = new Date(); today.setHours(0, 0, 0, 0)
   const todayLogs = logs.filter((l) => new Date(l.created_at) >= today)
@@ -196,6 +243,7 @@ function render() {
     ['Logins falhos (período)', failed],
     ['Bloqueados', blocked.length],
   ].map(([label, v]) => `<div class="stat"><b>${v}</b><span>${label}</span></div>`).join('')
+  renderExtras()
 
   $('usersTable').querySelector('tbody').innerHTML = users.map((u) => `
     <tr>
@@ -253,14 +301,16 @@ function render() {
 async function load() {
   const days = Number($('filterDays').value)
   const since = new Date(Date.now() - days * 86400000).toISOString()
-  const [logsRes, usersRes, blockedRes] = await Promise.all([
+  const [logsRes, usersRes, blockedRes, sessionsRes] = await Promise.all([
     supabase.from('access_logs').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(2000),
     supabase.rpc('user_summary'),
     supabase.from('blocked_users').select('*').order('blocked_at', { ascending: false }),
+    supabase.from('sessions').select('*').order('last_seen_at', { ascending: false }).limit(500),
   ])
   logs = logsRes.data || []
   users = usersRes.data || []
   blocked = blockedRes.data || []
+  sessions = sessionsRes.data || []
   render()
 }
 
