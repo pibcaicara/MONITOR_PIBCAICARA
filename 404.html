@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Monitoramento — Agenda PIB no Caiçara</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #0a1120; color: #eef2ff; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; margin: 8px 0 2px; }
+  h2 { font-size: 17px; margin: 22px 0 8px; }
+  .sub { color: #9fb0d0; font-size: 14px; }
+  .card { background: #111c33; border: 1px solid #22345c; border-radius: 14px; padding: 16px; margin: 12px 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+  .stat { background: #0e1830; border: 1px solid #22345c; border-radius: 12px; padding: 12px; }
+  .stat b { font-size: 24px; display: block; }
+  .stat span { color: #9fb0d0; font-size: 13px; }
+  input, select { width: 100%; padding: 11px; border-radius: 10px; border: 1px solid #2c4470; background: #0b1528; color: #eef2ff; font-size: 15px; margin: 4px 0 10px; }
+  button { padding: 10px 14px; border-radius: 10px; border: 0; background: #ffd640; color: #141414; font-weight: 700; cursor: pointer; font-size: 14px; }
+  button.secondary { background: #22345c; color: #eef2ff; }
+  button.danger { background: #e5484d; color: #fff; }
+  button.green { background: #2fbf71; color: #08130c; }
+  button:disabled { opacity: .5; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #1d2c4e; vertical-align: top; }
+  th { color: #9fb0d0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 99px; background: #22345c; font-size: 12px; }
+  .badge.red { background: #5c1f22; }
+  .badge.gold { background: #5c4a12; }
+  .err { background: #3a1620; border: 1px solid #e5484d; padding: 10px; border-radius: 10px; margin: 8px 0; }
+  .ok { background: #123524; border: 1px solid #2fbf71; padding: 10px; border-radius: 10px; margin: 8px 0; }
+  .muted { color: #9fb0d0; font-size: 13px; }
+  .hidden { display: none !important; }
+  .scroll { overflow-x: auto; }
+  a { color: #ffd640; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🛡️ Monitoramento — Agenda PIB no Caiçara</h1>
+  <div class="sub">Acessos, ações, tempo de uso, IPs e bloqueios do app. Banco separado, só o admin entra.</div>
+
+  <div id="loginBox" class="card" style="max-width:420px;margin:24px auto;">
+    <h2 style="margin-top:0">🔐 Entrar (admin)</h2>
+    <label>E-mail do admin<input id="email" type="email" autocomplete="email" placeholder="seu@email.com" /></label>
+    <label>Senha<input id="password" type="password" autocomplete="current-password" placeholder="Sua senha" /></label>
+    <div id="loginMsg"></div>
+    <div class="row">
+      <button id="loginBtn">Entrar</button>
+      <button id="forgotBtn" class="secondary">Esqueci minha senha</button>
+    </div>
+    <p class="muted">Primeiro acesso: toque em “Esqueci minha senha”, abra o e-mail recebido e defina sua senha.</p>
+  </div>
+
+  <div id="appBox" class="hidden">
+    <div class="row" style="justify-content:space-between;margin-top:10px">
+      <div class="muted" id="whoami"></div>
+      <div class="row">
+        <button id="refreshBtn" class="secondary">🔄 Atualizar</button>
+        <button id="logoutBtn" class="secondary">Sair</button>
+      </div>
+    </div>
+
+    <div class="grid" id="stats"></div>
+
+    <h2>👥 Usuários (tempo de uso e último acesso)</h2>
+    <div class="card scroll">
+      <table id="usersTable">
+        <thead><tr><th>Usuário</th><th>Papel</th><th>Sessões</th><th>Tempo total</th><th>Último acesso</th><th>Último IP</th><th>Status</th><th>Ação</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="row" style="margin-top:10px">
+        <button id="exportUsersBtn" class="secondary">📤 Exportar usuários (CSV)</button>
+      </div>
+    </div>
+
+    <h2>🧾 Acessos e ações</h2>
+    <div class="card">
+      <div class="row">
+        <div style="flex:1 1 200px"><label>Buscar (nome, e-mail ou IP)<input id="filterText" placeholder="Ex.: Priscila" /></label></div>
+        <div style="flex:1 1 180px"><label>Tipo de evento
+          <select id="filterType">
+            <option value="">Todos</option>
+            <option value="login">Login</option>
+            <option value="login_failed">Login falhou</option>
+            <option value="app_open">Abriu o app</option>
+            <option value="page_view">Tela vista</option>
+            <option value="action">Ação no app</option>
+            <option value="logout">Saiu</option>
+          </select></label></div>
+        <div style="flex:1 1 160px"><label>Período
+          <select id="filterDays">
+            <option value="1">Hoje</option>
+            <option value="7" selected>7 dias</option>
+            <option value="30">30 dias</option>
+            <option value="365">1 ano</option>
+          </select></label></div>
+      </div>
+      <div class="scroll">
+        <table id="logsTable">
+          <thead><tr><th>Quando</th><th>Usuário</th><th>Evento</th><th>Detalhes</th><th>IP</th><th>Aparelho</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="exportLogsBtn" class="secondary">📤 Exportar acessos (CSV)</button>
+        <span class="muted" id="logsCount"></span>
+      </div>
+    </div>
+
+    <h2>🚫 Bloqueados</h2>
+    <div class="card scroll">
+      <table id="blockedTable">
+        <thead><tr><th>Usuário</th><th>E-mail</th><th>Motivo</th><th>Bloqueado em</th><th>Ação</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="muted">Quem está bloqueado não consegue entrar no app: vê o aviso de acesso bloqueado e é desconectado.</p>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0">🔑 Trocar minha senha</h2>
+      <label>Nova senha<input id="newPass" type="password" autocomplete="new-password" placeholder="Mínimo 6 caracteres" /></label>
+      <div id="passMsg"></div>
+      <button id="changePassBtn" class="secondary">Trocar senha</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm'
+
+const MONITOR_URL = 'https://ohisscpyjoufsadddjjw.supabase.co'
+const MONITOR_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9oaXNzY3B5am91ZnNhZGRkamp3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3OTUyMDAsImV4cCI6MjExMzM3MTIwMH0.aQFfhN1xwfd3ol32uSAkgHAllEIhdiqE7usTCc2lYzU'
+const supabase = createClient(MONITOR_URL, MONITOR_ANON)
+
+const $ = (id) => document.getElementById(id)
+const fmtDate = (iso) => iso ? new Date(iso).toLocaleString('pt-BR') : '—'
+const fmtDur = (s) => {
+  s = Number(s || 0)
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60)
+  return h > 0 ? `${h}h ${m}min` : `${m}min`
+}
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const EVENT_LABEL = { login: '🔑 Login', login_failed: '⚠️ Login falhou', app_open: '📱 Abriu o app', page_view: '👀 Tela', action: '⚙️ Ação', logout: '🚪 Saiu', heartbeat: '💓 Presente' }
+
+let logs = [], users = [], blocked = []
+
+function downloadCsv(name, rows) {
+  const csv = '﻿' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\n')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  a.download = name
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
+function detailsText(d) {
+  if (!d || typeof d !== 'object') return ''
+  return Object.entries(d).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ')
+}
+
+function deviceText(ua) {
+  if (!ua) return '—'
+  if (/Android/i.test(ua)) return 'Android'
+  if (/iPhone|iPad/i.test(ua)) return 'iPhone/iPad'
+  if (/Windows/i.test(ua)) return 'Windows'
+  if (/Macintosh/i.test(ua)) return 'Mac'
+  return 'Outro'
+}
+
+function filteredLogs() {
+  const q = $('filterText').value.trim().toLowerCase()
+  const type = $('filterType').value
+  return logs.filter((l) => {
+    if (type && l.event_type !== type) return false
+    if (q) {
+      const hay = `${l.user_name || ''} ${l.user_email || ''} ${l.ip || ''} ${detailsText(l.details)}`.toLowerCase()
+      if (!hay.includes(q)) return false
+    }
+    return true
+  })
+}
+
+function render() {
+  const today = new Date(); today.setHours(0, 0, 0, 0)
+  const todayLogs = logs.filter((l) => new Date(l.created_at) >= today)
+  const activeUsers = new Set(todayLogs.map((l) => l.profile_id).filter(Boolean)).size
+  const failed = logs.filter((l) => l.event_type === 'login_failed').length
+  $('stats').innerHTML = [
+    ['Acessos hoje', todayLogs.length],
+    ['Usuários ativos hoje', activeUsers],
+    ['Usuários no total', users.length],
+    ['Logins falhos (período)', failed],
+    ['Bloqueados', blocked.length],
+  ].map(([label, v]) => `<div class="stat"><b>${v}</b><span>${label}</span></div>`).join('')
+
+  $('usersTable').querySelector('tbody').innerHTML = users.map((u) => `
+    <tr>
+      <td><b>${esc(u.user_name || '—')}</b><br><span class="muted">${esc(u.user_email || '')}</span></td>
+      <td><span class="badge ${u.user_role === 'admin' ? 'gold' : ''}">${esc(u.user_role || '—')}</span></td>
+      <td>${u.total_sessions}</td>
+      <td>${fmtDur(u.total_seconds)}</td>
+      <td>${fmtDate(u.last_seen)}</td>
+      <td>${esc(u.last_ip || '—')}</td>
+      <td>${u.blocked ? '<span class="badge red">Bloqueado</span>' : '<span class="badge">Ativo</span>'}</td>
+      <td>${u.blocked
+        ? `<button class="green" data-unblock="${esc(u.profile_id)}">Desbloquear</button>`
+        : `<button class="danger" data-block="${esc(u.profile_id)}" data-name="${esc(u.user_name || '')}" data-email="${esc(u.user_email || '')}">Bloquear</button>`}</td>
+    </tr>`).join('') || '<tr><td colspan="8" class="muted">Nenhum usuário ainda. Os registros aparecem quando alguém usa o app.</td></tr>'
+
+  const fl = filteredLogs()
+  $('logsCount').textContent = `${fl.length} registro(s)`
+  $('logsTable').querySelector('tbody').innerHTML = fl.slice(0, 300).map((l) => `
+    <tr>
+      <td>${fmtDate(l.created_at)}</td>
+      <td><b>${esc(l.user_name || '—')}</b><br><span class="muted">${esc(l.user_email || '')}</span></td>
+      <td>${EVENT_LABEL[l.event_type] || esc(l.event_type)}</td>
+      <td>${esc(detailsText(l.details))}</td>
+      <td>${esc(l.ip || '—')}</td>
+      <td>${deviceText(l.user_agent)}</td>
+    </tr>`).join('') || '<tr><td colspan="6" class="muted">Nenhum registro neste filtro.</td></tr>'
+
+  $('blockedTable').querySelector('tbody').innerHTML = blocked.map((b) => `
+    <tr>
+      <td><b>${esc(b.user_name || '—')}</b></td>
+      <td>${esc(b.user_email || '')}</td>
+      <td>${esc(b.reason || '—')}</td>
+      <td>${fmtDate(b.blocked_at)}</td>
+      <td><button class="green" data-unblock="${esc(b.profile_id)}">Desbloquear</button></td>
+    </tr>`).join('') || '<tr><td colspan="5" class="muted">Ninguém bloqueado. 🙏</td></tr>'
+
+  document.querySelectorAll('[data-block]').forEach((btn) => btn.addEventListener('click', async () => {
+    const reason = prompt(`Bloquear ${btn.dataset.name}? Motivo (opcional):`, '')
+    if (reason === null) return
+    const { error } = await supabase.from('blocked_users').insert({
+      profile_id: btn.dataset.block, user_name: btn.dataset.name, user_email: btn.dataset.email,
+      reason: reason || null, blocked_by: 'admin',
+    })
+    if (error) alert('Erro: ' + error.message)
+    else load()
+  }))
+  document.querySelectorAll('[data-unblock]').forEach((btn) => btn.addEventListener('click', async () => {
+    if (!confirm('Desbloquear este usuário? Ele volta a entrar no app.')) return
+    const { error } = await supabase.from('blocked_users').delete().eq('profile_id', btn.dataset.unblock)
+    if (error) alert('Erro: ' + error.message)
+    else load()
+  }))
+}
+
+async function load() {
+  const days = Number($('filterDays').value)
+  const since = new Date(Date.now() - days * 86400000).toISOString()
+  const [logsRes, usersRes, blockedRes] = await Promise.all([
+    supabase.from('access_logs').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(2000),
+    supabase.rpc('user_summary'),
+    supabase.from('blocked_users').select('*').order('blocked_at', { ascending: false }),
+  ])
+  logs = logsRes.data || []
+  users = usersRes.data || []
+  blocked = blockedRes.data || []
+  render()
+}
+
+$('loginBtn').addEventListener('click', async () => {
+  $('loginMsg').innerHTML = ''
+  const { error } = await supabase.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value })
+  if (error) $('loginMsg').innerHTML = `<div class="err">Não deu para entrar: ${esc(error.message)}</div>`
+})
+
+$('forgotBtn').addEventListener('click', async () => {
+  const email = $('email').value.trim()
+  if (!email) { $('loginMsg').innerHTML = '<div class="err">Digite seu e-mail primeiro.</div>'; return }
+  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: location.href })
+  $('loginMsg').innerHTML = error
+    ? `<div class="err">Erro: ${esc(error.message)}</div>`
+    : '<div class="ok">Enviamos um link para o seu e-mail. Abra o link e defina sua senha.</div>'
+})
+
+$('logoutBtn').addEventListener('click', () => supabase.auth.signOut())
+$('refreshBtn').addEventListener('click', load)
+$('filterText').addEventListener('input', render)
+$('filterType').addEventListener('change', render)
+$('filterDays').addEventListener('change', load)
+
+$('exportLogsBtn').addEventListener('click', () => {
+  const rows = [['Quando', 'Usuário', 'E-mail', 'Papel', 'Evento', 'Detalhes', 'IP', 'Aparelho']]
+  for (const l of filteredLogs()) rows.push([fmtDate(l.created_at), l.user_name, l.user_email, l.user_role, l.event_type, detailsText(l.details), l.ip, deviceText(l.user_agent)])
+  downloadCsv('acessos-agenda-pib.csv', rows)
+})
+
+$('exportUsersBtn').addEventListener('click', () => {
+  const rows = [['Usuário', 'E-mail', 'Papel', 'Sessões', 'Tempo total', 'Último acesso', 'Último IP', 'Bloqueado']]
+  for (const u of users) rows.push([u.user_name, u.user_email, u.user_role, u.total_sessions, fmtDur(u.total_seconds), fmtDate(u.last_seen), u.last_ip, u.blocked ? 'Sim' : 'Não'])
+  downloadCsv('usuarios-agenda-pib.csv', rows)
+})
+
+$('changePassBtn').addEventListener('click', async () => {
+  const pass = $('newPass').value
+  if (pass.length < 6) { $('passMsg').innerHTML = '<div class="err">Mínimo 6 caracteres.</div>'; return }
+  const { error } = await supabase.auth.updateUser({ password: pass })
+  $('passMsg').innerHTML = error ? `<div class="err">${esc(error.message)}</div>` : '<div class="ok">Senha trocada! ✓</div>'
+  $('newPass').value = ''
+})
+
+supabase.auth.onAuthStateChange(async (_event, session) => {
+  const logged = !!session
+  $('loginBox').classList.toggle('hidden', logged)
+  $('appBox').classList.toggle('hidden', !logged)
+  if (logged) {
+    $('whoami').textContent = `Admin: ${session.user.email}`
+    load()
+  }
+})
+</script>
+</body>
+</html>
